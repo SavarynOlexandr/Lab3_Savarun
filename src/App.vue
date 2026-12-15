@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import CartItem from './components/CartItem.vue'
 
 const products = ref([])
+const catalogLoading = ref(true)
+const catalogError = ref('')
 const search = ref('')
 const category = ref('Усі')
 const sort = ref('default')
@@ -12,10 +14,26 @@ const checkoutOpen = ref(false)
 const notice = ref('')
 
 onMounted(async () => {
-  const response = await fetch(
-    `${import.meta.env.BASE_URL}products.json?v=${Date.now()}`
-  )
-  products.value = await response.json()
+  try {
+    const response = await fetch('/api/products.php', {
+      headers: { Accept: 'application/json' }
+    })
+    if (!response.ok) {
+      throw new Error(`Catalog request failed with status ${response.status}`)
+    }
+
+    const catalog = await response.json()
+    if (!Array.isArray(catalog)) {
+      throw new Error('Catalog response must be an array')
+    }
+    products.value = catalog
+  } catch (error) {
+    console.error('Failed to load the product catalog:', error)
+    catalogError.value = 'Не вдалося завантажити каталог. Перевірте, чи запущено PHP API.'
+  } finally {
+    catalogLoading.value = false
+  }
+
   const savedCart = localStorage.getItem('peak-cart')
   if (savedCart) cart.value = JSON.parse(savedCart)
 })
@@ -152,6 +170,8 @@ function submitOrder(event) {
 
       <div class="shop-layout">
         <div class="product-grid">
+          <p v-if="catalogLoading" class="empty-state">Завантаження каталогу...</p>
+          <p v-else-if="catalogError" class="empty-state" role="alert">{{ catalogError }}</p>
           <article v-for="product in filteredProducts" :key="product.id" class="product-card">
             <div class="product-image-wrap">
               <img :src="product.image" :alt="product.name" class="product-image">
@@ -174,7 +194,9 @@ function submitOrder(event) {
               </div>
             </div>
           </article>
-          <p v-if="!filteredProducts.length" class="empty-state">За таким запитом нічого не знайдено.</p>
+          <p v-if="!catalogLoading && !catalogError && !filteredProducts.length" class="empty-state">
+            За таким запитом нічого не знайдено.
+          </p>
         </div>
 
         <aside class="cart-panel">
